@@ -44,9 +44,9 @@ The preferred way Intent-Driven Engineering evolves software.
 
 1. **Intent.** Write the smallest useful expression of what is wanted in [`intent/current-feature.md`](intent/current-feature.md). Only *Outcome* and *Success / Evidence* are needed to start; add Inputs, Outputs, or Constraints / Boundaries when they are real. The project-level version lives in [`intent/project-intent.md`](intent/project-intent.md).
 2. **Build.** [`hooks/pre-implement.sh`](hooks/pre-implement.sh) checks that the intent is sufficient, not that it is a complete specification. With the plugin installed, code edits are blocked until it passes; Markdown is never blocked, and projects without an intent file are left alone. The [feature-planner skill](skills/feature-planner/SKILL.md) then finds the smallest useful delta from the current repository state, and it gets built into something observable.
-3. **Observe.** The [`post-implement`](hooks/post-implement.md) hook runs tests and updates docs. Then the human evaluates the actual running result.
+3. **Observe.** The [QA agent](agents/qa.md) checks each Success / Evidence line with a check that actually runs, and marks what only a person can judge as needing human observation. The [`post-implement`](hooks/post-implement.md) checklist (run tests, update docs) is guidance the agent follows, not a hook that runs automatically. Then the human evaluates the actual running result.
 4. **Learn and refine.** Ordinary feedback is enough: "keep this", "change that", "this is too complicated". The [progressive-intent skill](skills/progressive-intent/SKILL.md) turns it into a delta, appended to the same intent file using [`templates/delta-template.md`](templates/delta-template.md). The original intent is not rewritten.
-5. **Continue or Stop.** Every cycle ends in that decision. Repeat only while another change produces value. On Stop, the [`pre-pr`](hooks/pre-pr.md) hook, review against the intent, and CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) are the last gates.
+5. **Continue or Stop.** Every cycle ends in that decision. Repeat only while another change produces value. On Stop, the [`pre-pr`](hooks/pre-pr.md) checklist, review against the intent, and CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) are the last gates.
 
 ### Who owns what
 
@@ -125,7 +125,7 @@ flowchart TD
         direction TB
         PRE["pre-implement hook<br/>Is the intent sufficient?"]
         BUILD["Build<br/>smallest useful delta"]
-        POST["post-implement hook<br/>Run tests · update docs"]
+        POST["post-implement checklist<br/>Run tests · update docs"]
         OBS["Observe<br/>human evaluates the running result"]
         DEC{"Continue or Stop"}
 
@@ -135,12 +135,57 @@ flowchart TD
     CF --> PRE
     REPO -.->|current state| BUILD
     DEC -->|"Continue: append a delta"| CF
-    DEC -->|Stop| PREPR["pre-pr hook · review against intent"]
+    DEC -->|Stop| PREPR["pre-pr checklist · review against intent"]
     PREPR --> CI["CI Pipeline<br/>.github/workflows/ci.yml"]
     CI --> SHIP(["Shipped"])
 ```
 
 </details>
+
+## Plugin Architecture
+
+What the installed plugin actually wires together. Thick borders (`[enforced]`) mark the only steps that run automatically; dashed borders (`[instruction]`, `[checklist]`, `[manual]`) mark guidance the agent follows or review a person does.
+
+```mermaid
+flowchart TD
+    H(["Human<br/>Outcome + Success / Evidence, in plain language"])
+
+    subgraph CC["Claude Code session: the runtime"]
+        direction TB
+        START["/intent-drive-starter:start<br/>skills/start/SKILL.md"]
+        CF["intent/current-feature.md<br/>+ appended deltas"]
+        PLAN["planner agent · feature-planner skill<br/>[instruction] smallest useful delta"]
+        DEV["developer agent<br/>[instruction] build the delta"]
+        GATE["PreToolUse hook on Edit and Write<br/>hooks.json → pre-implement-hook.sh → pre-implement.sh<br/>[enforced] blocks non-Markdown edits until<br/>Outcome and Success / Evidence are filled in"]
+        QA["qa agent<br/>[instruction] run checks per evidence line:<br/>command · exit code · verbatim output"]
+        POST["hooks/post-implement.md<br/>[checklist] run tests · update docs"]
+        PI["progressive-intent skill<br/>[instruction] append a delta"]
+    end
+
+    REV{"Human review<br/>observe the result · continue or stop"}
+    PREPR["hooks/pre-pr.md checklist · reviewer agent<br/>[manual] review against the intent"]
+    CI["CI · .github/workflows/ci.yml<br/>[enforced] runs tests/pre-implement.test.sh<br/>on this repository"]
+    CLMD[".claude/CLAUDE.md<br/>[instruction] repository rules, loaded only<br/>when you work in a clone of this repo"]
+
+    H --> START --> CF --> PLAN --> DEV
+    DEV -->|every Edit or Write| GATE
+    GATE -->|reads| CF
+    DEV --> QA
+    POST -.-> QA
+    QA -->|evidence| REV
+    REV -->|Continue| PI --> CF
+    REV -->|Stop| PREPR --> CI
+    CLMD -.-> CC
+
+    classDef enforced stroke-width:3px
+    classDef guidance stroke-dasharray:5 4
+    class GATE,CI enforced
+    class PLAN,DEV,QA,POST,PI,PREPR,CLMD guidance
+```
+
+- **Enforced by a hook:** only the pre-implement intent gate. [`hooks/hooks.json`](hooks/hooks.json) registers one `PreToolUse` hook on Edit and Write; in a project with `intent/current-feature.md`, it blocks code edits (exit 2) until the intent has an Outcome and Success / Evidence. Markdown is never blocked. CI enforces the gate's own tests in this repository.
+- **Agent instructions:** the start skill, the planner, developer, and QA roles, the progressive-intent skill, and the [`post-implement`](hooks/post-implement.md) checklist. Claude follows them; nothing executes them automatically.
+- **Human review:** observing the result, the continue-or-stop decision, and the [`pre-pr`](hooks/pre-pr.md) checklist with the reviewer role.
 
 ## Getting started
 
