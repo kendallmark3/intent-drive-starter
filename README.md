@@ -146,6 +146,11 @@ flowchart TD
 
 What the installed plugin actually wires together. Thick borders (`[enforced]`) mark the only steps that run automatically; dashed borders (`[instruction]`, `[checklist]`, `[manual]`) mark guidance the agent follows or review a person does.
 
+![Plugin architecture: the PreToolUse intent gate and CI are enforced; the skills, agent roles, and checklists are instructions; the human reviews and decides continue or stop](docs/images/plugin-architecture.png)
+
+<details>
+<summary>Mermaid source (renders inline on GitHub)</summary>
+
 ```mermaid
 flowchart TD
     H(["Human<br/>Outcome + Success / Evidence, in plain language"])
@@ -182,6 +187,8 @@ flowchart TD
     class GATE,CI enforced
     class PLAN,DEV,QA,POST,PI,PREPR,CLMD guidance
 ```
+
+</details>
 
 - **Enforced by a hook:** only the pre-implement intent gate. [`hooks/hooks.json`](hooks/hooks.json) registers one `PreToolUse` hook on Edit and Write; in a project with `intent/current-feature.md`, it blocks code edits (exit 2) until the intent has an Outcome and Success / Evidence. Markdown is never blocked. CI enforces the gate's own tests in this repository.
 - **Agent instructions:** the start skill, the planner, developer, and QA roles, the progressive-intent skill, and the [`post-implement`](hooks/post-implement.md) checklist. Claude follows them; nothing executes them automatically.
